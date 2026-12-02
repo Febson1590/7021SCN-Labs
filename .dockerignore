@@ -1,0 +1,15 @@
+.git
+.github
+.gitignore
+__pycache__
+*.pyc
+venv/
+.venv/
+.env
+.env.*
+Task-A/
+Task-B/
+Task-C/
+Task-D/
+Task-E/
+README.md
