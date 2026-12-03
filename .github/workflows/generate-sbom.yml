@@ -1,0 +1,68 @@
+name: Task E - Supply Chain Audit (SBOM)
+
+on:
+  push:
+    branches: [ "main", "master" ]
+
+jobs:
+  generate-sbom:
+    name: Build and Scan Container
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build local container image
+        run: docker build -t temp-target:latest .
+
+      - name: Run Anchore Syft
+        uses: anchore/sbom-action@v0
+        with:
+          image: "temp-target:latest"
+          format: "cyclonedx-json"
+          output-file: "sbom.json"
+
+      - name: Save Artifact for Auditors
+        uses: actions/upload-artifact@v4
+        with:
+          name: cyclonedx-sbom
+          path: sbom.json
+
+  vulnerability-scan:
+    name: Scan SBOM for Vulnerabilities
+    needs: generate-sbom
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download SBOM Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: cyclonedx-sbom
+
+      - name: Run Aqua Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: 'sbom'
+          scan-ref: 'sbom.json'
+          format: 'table'
+          scanners: 'vuln'
+          exit-code: '0'
+          output: 'trivy-report.txt'
+
+      - name: Display Vulnerability Report
+        run: cat trivy-report.txt
+
+      - name: Upload Vulnerability Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-vulnerability-report
+          path: trivy-report.txt
+
+      - name: Block Critical Vulnerabilities
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: 'sbom'
+          scan-ref: 'sbom.json'
+          format: 'table'
+          scanners: 'vuln'
+          severity: 'CRITICAL'
+          exit-code: '1'
