@@ -27,3 +27,32 @@ jobs:
         with:
           name: cyclonedx-sbom
           path: sbom.json
+
+  vulnerability-scan:
+    name: Scan SBOM for Vulnerabilities
+    needs: generate-sbom
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download SBOM Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: cyclonedx-sbom
+
+      - name: Run Aqua Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: 'sbom'
+          scan-ref: 'sbom.json'
+          format: 'table'
+          scanners: 'vuln'
+          exit-code: '0'
+          output: 'trivy-report.txt'
+
+      - name: Display Vulnerability Report
+        run: cat trivy-report.txt
+
+      - name: Upload Vulnerability Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-vulnerability-report
+          path: trivy-report.txt
