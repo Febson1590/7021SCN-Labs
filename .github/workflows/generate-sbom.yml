@@ -56,3 +56,13 @@ jobs:
         with:
           name: trivy-vulnerability-report
           path: trivy-report.txt
+
+      - name: Block Critical Vulnerabilities
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: 'sbom'
+          scan-ref: 'sbom.json'
+          format: 'table'
+          scanners: 'vuln'
+          severity: 'CRITICAL'
+          exit-code: '1'
