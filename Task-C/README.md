@@ -12,7 +12,7 @@ Semgrep and GitHub Actions were used to automate security testing.
 
 **GitHub Actions:** A CI/CD automation platform that automatically triggers security scans when code changes are pushed or pull requests are made to the main/master branch.
 
-The pipeline is set up in `.github/workflows/semgrep-sast.yml` and uses the OWASP Top Ten ruleset to detect possible security vulnerabilities in the source code.
+The pipeline is configured in [semgrep-sast.yml](../.github/workflows/semgrep-sast.yml) and uses the OWASP Top Ten ruleset to identify potential security vulnerabilities in the source code.
 
 The `--error` flag was added to cause the pipeline to fail if any security findings were reported.
 
@@ -34,15 +34,29 @@ _Figure 2: Initial Semgrep scan reporting 47 findings._
 
 ### SQL Injection
 
-The initial scan found SQL injection vulnerabilities because f-strings were used to insert user input directly into SQL queries. This could allow an attacker to modify database queries, bypass a security authentication or gain access to unauthorised data.
+The initial scan found SQL injection vulnerabilities because f-strings were used to insert user input directly into SQL queries. This could allow an attacker to manipulate database queries, bypass authentication or gain access to unauthorised data.
 
 ![SQL injection finding](screenshots/SQL_Injection_Before_Fix.png)
 
 _Figure 3: SQL injection vulnerability identified by Semgrep._
 
-In order to fix this issue, insecure SQL queries were replaced with parameterised queries. This keeps the user input separate from the SQL instructions so that it doesn't affect how the query is executed.
+**Before the fix — `login()` function:**
 
-An additional automated scan was conducted after implementing these fixes. The number of findings went down from 47 to 39, which means that eight reported findings were fixed for SQL injection.
+```python
+query = f"SELECT * FROM users WHERE username = '{username}' AND password = '{password}'"
+user = conn.execute(query).fetchone()
+```
+
+**After the fix:**
+
+```python
+query = "SELECT * FROM users WHERE username = ? AND password = ?"
+user = conn.execute(query, (username, password)).fetchone()
+```
+
+The vulnerable SQL queries were replaced with parameterised queries. The `?` placeholders ensure that user input is passed separately from the SQL instructions, preventing it from altering the query structure. The same approach was applied to other vulnerable queries across the application.
+
+After implementing these fixes, another automated scan was performed. The number of findings decreased from 47 to 39, showing that eight reported SQL injection findings were resolved.
 
 ![Scan after SQL injection fixes](screenshots/SAST-Scan-After-SQL-Injection-Remediation.png)
 
@@ -50,9 +64,21 @@ _Figure 4: Scan results after fixing SQL injection vulnerabilities._
 
 ### Cross-Site Scripting (XSS)
 
-Semgrep also found possible XSS vulnerabilities where user input is displayed directly in HTML. This could allow an attacker to inject malicious scripts into web pages.
+Semgrep identified potential XSS vulnerabilities where user-controlled values were displayed directly in HTML. For example, customer reviews were rendered without escaping their content, allowing malicious scripts to potentially execute in another user's browser.
 
-To reduce this risk, MarkupSafe was used to escape user controlled values before displaying them in HTML.
+**Before the fix:**
+
+```python
+html += f"<p><strong>{review['author_name']}:</strong> {review['comment']}</p>"
+```
+
+**After the fix:**
+
+```python
+html += f"<p><strong>{escape(review['author_name'])}:</strong> {escape(review['comment'])}</p>"
+```
+
+MarkupSafe's `escape()` function was used to ensure that user-controlled values are treated as text rather than executable HTML. However, Semgrep continued to flag some of the escaped HTML expressions, which required further review.
 
 ### Insecure Configuration
 
@@ -61,17 +87,37 @@ Two security issues were identified in the application and pipeline configuratio
 - **Flask debug mode:** Debug mode was enabled (`debug=True`) which could have exposed some sensitive app information. This was fixed by setting `debug=False`.
 - **GitHub Actions checkout:** The checkout action used a version tag (`actions/checkout@v4`). This was replaced with a specific commit hash to reduce the risk of unexpected or unauthorised changes to the pipeline.
 
-## 5. False Positive Triage
+## 5. Security Findings Triage
 
-There were nine possible XSS findings that still existed after fixing the security issues that were found. The findings were reviewed for real security risks. The affected code was examined to confirm that user controlled values were escaped with MarkupSafe before being displayed in HTML.
+The Semgrep findings were reviewed against the source code to distinguish genuine security issues from false positives.
 
-The findings were classified as false positives and suppressed with `nosemgrep` comments . Each suppression included the applicable Semgrep rule ID and a technical explanation of why the finding was deemed a false positive.
+| Finding                     | Classification | Action Taken                                                  |
+| --------------------------- | -------------- | ------------------------------------------------------------- |
+| SQL injection               | True positive  | Replaced vulnerable SQL queries with parameterised queries.   |
+| Unescaped HTML content      | True positive  | Escaped user-controlled values using MarkupSafe.              |
+| Flask debug mode            | True positive  | Disabled debug mode.                                          |
+| Unpinned checkout action    | True positive  | Pinned the action to a specific commit hash.                  |
+| Nine remaining XSS findings | False positive | Reviewed the affected code and applied targeted suppressions. |
 
-Instead of turning off security checks for the whole application, only specific rules were suppressed. This way, Semgrep can still find similar issues in other parts of the code.
+### False Positive Handling
+
+After the security fixes, Semgrep continued to flag nine XSS findings. These were reviewed against the affected code before being classified as false positives.
+
+| Affected Function | Findings | Justification                                         |
+| ----------------- | -------: | ----------------------------------------------------- |
+| `home()`          |        1 | Usernames and product details were escaped.           |
+| `edit_product()`  |        2 | Dynamic product values were escaped before rendering. |
+| `product_page()`  |        3 | Product details and customer reviews were escaped.    |
+| `admin_panel()`   |        3 | Usernames and product names were escaped.             |
+| **Total**         |    **9** |                                                       |
+
+The findings were suppressed using `nosemgrep` comments specifying the relevant rule IDs, alongside comments explaining why each suppression was justified.
+
+Only the affected rules were suppressed at specific locations, rather than disabling them across the application. These suppressions should be reviewed if the affected code changes, as future modifications could introduce genuine vulnerabilities.
 
 ![False positive suppression](screenshots/SAST-False-Positive-Suppression.png)
 
-_Figure 5: False positive suppression with technical justification._
+_Figure 5: False positive suppression._
 
 ## 6. Final Scan Results
 
@@ -89,4 +135,4 @@ The workflow history shows the progress from the initial failed scan to the fina
 
 _Figure 7: Progression from failed to successful security scans._
 
-Although the final scan reported zero findings, this does not guarantee that the application is completely secure. Semgrep can only detect issues covered by its configured security rules.
+Although the final scan reported zero findings, this does not mean the application is free from vulnerabilities. Semgrep's detection is limited to the configured ruleset, and some security issues may require dynamic testing or manual code review.
